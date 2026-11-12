@@ -1,7 +1,6 @@
 {
     "name": "Penpot MCP Plugin",
-    "code": "plugin.js",
-    "icon": "icon.jpg",
+    "code": "/designs/penpot/mcp-plugin/plugin.js",
     "version": 2,
     "scope": "global",
     "description": "This plugin enables interaction with the Penpot MCP server",
