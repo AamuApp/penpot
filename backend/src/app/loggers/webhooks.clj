@@ -193,11 +193,7 @@
                          :rsp-data (db/tjson rsp)}))]
 
     (let [event (t/decode-str (:event props))
-          whook (:config props)
-          body  (case (:mtype whook)
-                  "application/json" (json/write-str event json-write-opts)
-                  "application/transit+json" (t/encode-str event)
-                  "application/x-www-form-urlencoded" (uri/map->query-string event))]
+          whook (:config props)]
 
       (l/dbg :hint "run webhook"
              :event-name (:name event)
@@ -205,19 +201,19 @@
              :webhook-uri (:uri whook)
              :webhook-mtype (:mtype whook))
 
-        (let [req (webhook-request event whook (cf/get :secret-key2))]
-          (try
-            (let [rsp (http/req cfg req {:response-type :input-stream :sync? true})
-                  err (interpret-response rsp)]
-              (report-delivery! whook req rsp err)
-              (update-webhook! whook err))
-            (catch Throwable cause
-              (let [err (interpret-exception cause)]
-                (report-delivery! whook req nil err)
-                (update-webhook! whook err)
-                (when (= err "unknown")
-                  (l/err :hint "unknown error on webhook request"
-                         :cause cause))))))))
+      (let [req (webhook-request event whook (cf/get :secret-key2))]
+        (try
+          (let [rsp (http/req cfg req {:response-type :input-stream :sync? true})
+                err (interpret-response rsp)]
+            (report-delivery! whook req rsp err)
+            (update-webhook! whook err))
+          (catch Throwable cause
+            (let [err (interpret-exception cause)]
+              (report-delivery! whook req nil err)
+              (update-webhook! whook err)
+              (when (= err "unknown")
+                (l/err :hint "unknown error on webhook request"
+                       :cause cause))))))))
 
 
 (def schema:run-webhook-config
