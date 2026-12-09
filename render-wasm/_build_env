@@ -124,7 +124,7 @@ function setup_rust {
 }
 
 function setup {
-    setup_rust
+    rustup target add wasm32-unknown-emscripten
     pnpm install --config.confirmModulesPurge=false;
 }
 
