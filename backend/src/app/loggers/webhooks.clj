@@ -213,7 +213,7 @@
               (update-webhook! whook err)
               (when (= err "unknown")
                 (l/err :hint "unknown error on webhook request"
-                       :cause cause))))))))
+                       :cause cause)))))))))
 
 
 (def schema:run-webhook-config
