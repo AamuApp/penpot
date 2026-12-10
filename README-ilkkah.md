@@ -63,9 +63,7 @@ git push -u origin "sync-${VERSION}"
 
 # Slim MCP branch. Apply the latest resolved commit once.
 git checkout -b "sync-${VERSION}-mcp-slim" "sync-${VERSION}"
-git cherry-pick 191526b87b
-git cherry-pick cc5f2f57ad
-git cherry-pick cda19e0d51
+git cherry-pick 9b8746c649
 
 git push -u origin "sync-${VERSION}-mcp-slim"
 
@@ -77,10 +75,10 @@ git push -u origin "sync-${VERSION}-mcp-slim"
 
 For releases after that, set `PREVIOUS_VERSION` to the preceding plain sync
 branch. Do not use a slim branch as the base or reapply the old series. The
-The consolidated commit includes the MCP changes, the multi-user plugin build
-and URL fixes, and the devenv fixes. The two Render-WASM commits then update
-Skia and the Rust 1.99 Wasm EH/SjLj settings. Source-code changes can still
-conflict if upstream changes the same behavior.
+The resolved commit includes the MCP changes, the multi-user plugin build and
+URL fixes, the devenv fixes, and the Render-WASM updates already present in
+the 2.20.0 sync branch. Source-code changes can still conflict if upstream
+changes the same behavior.
 
 The deployment history includes:
 
@@ -90,9 +88,7 @@ The deployment history includes:
 - `17d6c5eb0b` on the existing `sync-2.18.5-mcp-slim`: migrates that branch to
   the same deployment files and adds the slim Compose overlay. The existing
   branch is ready; do not apply the consolidated commit to it.
-- `191526b87b`: the reusable slim MCP overlay commit.
-- `cc5f2f57ad`: the Skia 0.153.3 and Wasm SIMD update.
-- `cda19e0d51`: the Rust 1.99 and Wasm EH/SjLj update.
+- `9b8746c649`: the resolved slim MCP overlay commit for `sync-2.20.0`.
 
 Do not cherry-pick `5c6eac465a`, `97160cf993`, `3223f9e569`,
 `d136fb43b7`, or the old MCP series.
