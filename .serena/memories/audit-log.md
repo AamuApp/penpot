@@ -42,6 +42,8 @@ Attribute the event to the **actor**, not an arbitrary `:profile-id` in the resp
 
 The `:import-binfile` job submits `import-binfile` from its terminal hook in the transaction that records `completed`, `failed` or `cancelled`. Its props explicitly select `project-id`, `name`, `version`, `generated-by` and `referer` from job params, then add `job-id`, `team-id`, `status` and completed file ids/count; new job params do not automatically reach audit. New jobs freeze `team-id` at creation and both creation and terminal events use it for webhook routing; older jobs without it resolve the current project team as fallback. A queued cancellation also emits it; dispatcher-side `aborted` does not. The hook has no request context and omits handler-only elapsed time and package size. Import files commit earlier, and the `create-file` events use a separate transaction after that commit: a later audit or terminal failure cannot roll the files back, and a cancellation that wins late can coexist with committed files. The `job-id` joins the outcome to the job-creation event.
 
+For upload-backed jobs, the worker writes a detected version and bounded, validated manifest fields to the job while it is active, before the import transaction. The conditional write serializes with a terminal transition, so its event includes only fields committed before that transition; a queued cancellation has no discovered fields. The creation RPC does not read the manifest and its audit event therefore has no manifest-derived fields.
+
 ### Events used to rebuild state
 
 Put the ids a projection needs in the event so the receiver does not have to join production tables. A create event needs the new entity's id. Supply `:team-id` when the command already has it; for writes the wrapper can resolve it from a project or file id, not a bare `:id`. Reads do not need that lookup. For a bulk operation whose internal calls do not emit, submit one create event per entity when full rows are persisted. Use `audit/submit-create-event` when you have the row or `audit/submit-file-created-event` when you have only a file id; the latter checks that the file exists.
@@ -81,11 +83,15 @@ Webhooks use jobs, not a cursor over the audit buffer. A marked event schedules 
 With `:error-reporting` on, public ingest forwards `unhandled-exception` and `exception-page` action events to the reporters even if neither kind of audit row is stored. Each report gets its own UUID shared by the database reporter and the Mattermost link; the full and telemetry audit rows each get separate IDs. Delivery and persistence are asynchronous and best-effort, so the link does not guarantee that the row exists. The database reporter runs on that flag alone; Mattermost also needs its webhook URL. Reporters also receive backend error logs. The browser collector still has to run for browser crashes to reach them. Bound crash reports at the source: a message that embeds a serialized file can exceed the receiver's body limit and prevent later rows in the chunk from advancing. See `mem:frontend/routing-app-shell-subtleties` for frontend report limits and classification.
 - Browser error reports are grouped by their audit `:hint`. HTTP errors carry a stable hint per RPC method, parameter or change type, and per status/code outside RPC, so one catch-all class does not hide distinct defects. Keep the hint bounded and free of ids, urls and values.
 
+Before persisting any report, the database reporter caps each top-level string at 1,000,000 UTF-16 code units, including a ` [truncated]` marker, without splitting a surrogate pair. This covers backend log, browser crash and rate-limit reports; it does not change Mattermost delivery or existing database rows. The cap applies after the strings are built, so it does not bound the memory needed to format them.
+
 ### Telemetry shadows
 
 Telemetry writes a separate, reduced copy, even when full-row persistence is also on. It truncates times to the day, sets the stored IP to `0.0.0.0`, and filters props and context before storage. The telemetry POST omits row id, `created-at` and IP; it keeps `profile-id`, a stable UUID that can link events. Treat the copy as reduced data, not as proof of anonymity.
 
 For example, auth events can keep a derived `email-domain`, not the raw email; a full archive row may still contain the email. Context drops request and session identifiers but keeps an allowlisted `:initiator` for counts by application. Event-specific filters allow some values the default filter would drop. Check `filter-telemetry-props` and `filter-telemetry-context` with their tests before changing a field that leaves the instance.
+
+The SaaS deployment does not start the telemetry consumer, so it stores no shadows (no cursor `0`, no `telemetry:%` rows); the reduced copies exist only on on-premise instances with `:telemetry` enabled, and so do the shadow deletion paths.
 
 The telemetry consumer scans the same stream, skips full rows, and ships shadows independently of the full archives. It uses a three-hour pause and larger chunks to avoid flooding the endpoint with small requests. The legacy `:telemetry` job still sends the aggregate report and newsletter data; it does not drain these rows. Its event counters see only the shadows still in the buffer, not a complete day's activity.
 
@@ -109,7 +115,9 @@ The component registers its cursor at `(0, 0)` after configuration succeeds and 
 
 Only the GC deletes. For full rows it deletes through the oldest registered cursor other than `0`; for shadows it deletes through cursor `0`. A missing cursor leaves its cursor-based path idle. A separate seven-day retention path deletes shadows by age regardless of cursors. It can delete unsent shadows; an older shadow can still ship if the consumer reads it before GC removes it.
 
-The GC reads cursors again for each batch but does not serialize deletion with registration. A new consumer can miss up to one batch **per concurrent GC execution that read the previous cursor state**. There is no database-wide one-batch limit: cron job exclusivity is scoped by tenant, while the buffer and cursors are shared by the database. For a complete replay of what remains, pause the GC and wait for queued and running GC jobs to finish before registering. Follow `operations/2.20.0-consumer-generalization.md` for the rollout and replay procedure.
+The GC is a cron job gated by `:audit-log-gc` (every five minutes): when it is off, rows every consumer already passed stay in the buffer and the table grows while the cursors are near the head, so check the `job` table for `audit-log-gc` rows before assuming it runs. A manual drain repeats its delete: a `MATERIALIZED` CTE ordered by `(xid, seq)` up to the oldest full-row cursor, excluding `telemetry:%`, with a bounded `LIMIT` and `FOR UPDATE SKIP LOCKED`, one transaction per batch. Never delete past a cursor: the archives never see those events again. `audit_log` has no deletion-protection trigger (unlike `job`), and a delete returns no disk to the OS: autovacuum reuses the space, `VACUUM FULL`/`pg_repack` reclaims it.
+
+The GC reads cursors again for each batch but does not serialize deletion with registration. A new consumer can miss up to one batch **per concurrent GC execution that read the previous cursor state**. There is no database-wide one-batch limit: cron job exclusivity is scoped by tenant, while the buffer and cursors are shared by the database. For a complete replay of what remains, pause the GC and wait for queued and running GC jobs to finish before registering.
 
 ### What to watch
 
@@ -136,5 +144,5 @@ To add a consumer, give it a non-reused id and a transport definition for the sh
 
 - Producer and telemetry filtering: `backend/src/app/loggers/audit.clj`; RPC wrapper: `backend/src/app/rpc.clj`.
 - Public ingest and discovery: `backend/src/app/rpc/commands/audit.clj`; browser collector: `frontend/src/app/main/data/event.cljs`; trusted ingest: `backend/src/app/rpc/management/nitrate.clj`.
-- Shared drain, transports and GC: `backend/src/app/loggers/audit/`; rollout: `operations/2.20.0-consumer-generalization.md`.
+- Shared drain, transports and GC: `backend/src/app/loggers/audit/`.
 - Contract examples in `backend/test/backend_tests/`: `rpc_audit_test.clj` for emitters and ingest, `loggers_audit_consumers_test.clj` for cursor ordering, retry and GC, and `rpc_team_test.clj` for invitation attribution.

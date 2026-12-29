@@ -18,8 +18,10 @@
    [common-tests.colors-test]
    [common-tests.data-test]
    [common-tests.exceptions-test]
+   [common-tests.features-test]
    [common-tests.files-builder-test]
    [common-tests.files-changes-test]
+   [common-tests.files-migrations-0023-test]
    [common-tests.files-migrations-0025-test]
    [common-tests.files-migrations-0026-test]
    [common-tests.files-migrations-0033-test]
@@ -146,9 +148,11 @@
    'common-tests.colors-test
    'common-tests.data-test
    'common-tests.exceptions-test
+   'common-tests.features-test
    'common-tests.files-builder-test
    #?(:cljs 'common-tests.fonts-test)
    'common-tests.files-changes-test
+   'common-tests.files-migrations-0023-test
    'common-tests.files-migrations-0025-test
    'common-tests.files-migrations-0026-test
    'common-tests.files-migrations-0033-test
